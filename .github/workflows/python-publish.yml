@@ -1,82 +1,96 @@
-# This workflow will upload a Python Package using Twine when a release is created
-# For more information see: https://help.github.com/en/actions/language-and-framework-guides/using-python-with-github-actions#publishing-to-package-registries
-
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
-name: Publish to pypi
+name: Publish to PyPI
 
 on:
   release:
     types: [published]
+  # Manual runs build and test the distributions without publishing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+    name: Wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            cibw_archs: "native"
-          - os: ubuntu-latest
-            cibw_archs: "aarch64"
-          - os: windows-latest
-            cibw_archs: "native ARM64"
-          - os: macos-latest
-            cibw_archs: "native arm64"
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15-intel, macos-15]
 
     steps:
-      - name: Set up QEMU
-        if: matrix.cibw_archs == 'aarch64'
-        uses: docker/setup-qemu-action@v2
+      - uses: actions/checkout@v7
         with:
-          platforms: arm64
-
-      - uses: actions/checkout@v4
-
-      - name: Build wheels
-        uses: pypa/cibuildwheel@v2.21.3
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build and test native wheels
         env:
-          CIBW_ARCHS: ${{ matrix.cibw_archs }}
-
-      - uses: actions/upload-artifact@v3
+          CIBW_ARCHS: native
+          CIBW_BUILD: "cp3{8,9,10,11,12,13,14}-*"
+          CIBW_TEST_REQUIRES: "pytest~=7.4.4"
+          CIBW_TEST_COMMAND: 'python -m pytest -q "{project}/tests"'
+        run: |
+          python -m pip install cibuildwheel==3.4.1
+          python -m cibuildwheel --output-dir wheelhouse
+      - uses: actions/upload-artifact@v7
         with:
-          path: ./wheelhouse/*.whl
-      
+          name: dist-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
   make_sdist:
-    name: Make SDist
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # Optional, use if you use setuptools_scm
-          submodules: true  # Optional, use if you have submodules
-
-      - name: Build SDist
-        run: pipx run build --sdist
-      
-      - uses: actions/upload-artifact@v3
+          submodules: true
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
+          python-version: "3.12"
+      - name: Build and test the source distribution
+        run: |
+          python -m pip install build
+          python -m build --sdist
+          python -m pip install dist/*.tar.gz "pytest~=7.4.4"
+          python -m pytest -q tests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-sdist
           path: dist/*.tar.gz
-      
+          if-no-files-found: error
+
   upload_all:
     needs: [build_wheels, make_sdist]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v3
+      - uses: actions/download-artifact@v8
         with:
-          name: artifact
+          pattern: dist-*
+          merge-multiple: true
           path: dist
-      
-      - name: Publish package
-        uses: pypa/gh-action-pypi-publish@v1.13.0
+      - uses: actions/setup-python@v7
         with:
-          user: __token__
+          python-version: "3.12"
+      - name: Validate distributions
+        run: |
+          python -m pip install twine
+          python -m twine check --strict dist/*.tar.gz dist/*.whl
+      - name: Check release version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! -f "dist/pysilk_mod-${TAG#v}.tar.gz" ]]; then
+            echo "::error::Release tag does not match the source distribution version"
+            exit 1
+          fi
+      - name: Publish to PyPI
+        if: github.event_name == 'release'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
           password: ${{ secrets.PYPI_API_TOKEN }}
-          skip_existing: true
-          verbose: true
+          skip-existing: true
