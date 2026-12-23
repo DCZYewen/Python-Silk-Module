@@ -147,10 +147,7 @@ def get_compile_file_list():
         raise DistutilsSetupError(
             "Missing SILK SDK. Run 'git submodule update --init --recursive'."
         )
-    # Keep our SDK_get_TOC check on nFramesDecoded instead of nFramesInPacket.
-    files = [path.as_posix() for path in sorted((SDK / "src").glob("*.c"))
-             if path.name != "SKP_Silk_dec_API.c"]
-    files.append("src/silk/SKP_Silk_dec_API.c")
+    files = [path.as_posix() for path in sorted((SDK / "src").glob("*.c"))]
     files.extend(["src/silk/_pysilk.cpp", "src/silk/codec.cpp"])
     return files
 
@@ -165,7 +162,7 @@ setup(
         Extension(
             "pysilk.coder", get_compile_file_list(),
             include_dirs=[str(SDK / "interface"), str(SDK / "src")],
-            define_macros=[('VERSION_INFO', __version__)],
+            define_macros=[('VERSION_INFO', __version__), ('NO_ASM', '1')],
             extra_compile_args=["-std=c++11"]
         )
     ]

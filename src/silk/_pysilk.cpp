@@ -1,5 +1,5 @@
 #include <pybind11/pybind11.h>
-#define NO_ASM
+#include <climits>
 #include "codec.h"
 #include <cstdlib>
 #define STRINGIFY(x) #x
@@ -66,21 +66,19 @@ PYBIND11_MODULE(coder, m) {
     )pbdoc";
 
     m.def("silkDecode",[](py::bytes rdata, int sampleRate){
-        py::gil_scoped_release release;
         std::string s_data(rdata);
-        int buf_size = s_data.length()*sizeof(unsigned char);
-        unsigned char* data = (unsigned char*)malloc(buf_size);
-        memcpy(data , s_data.c_str() , buf_size);
-        dataItem di = dataItem();
-        int ret = silkDecode(data, buf_size, sampleRate, codecCallback, (void*)&di);
-        free(data);
-        py::gil_scoped_acquire acquire;
-        if(!ret) {
-            return py::bytes(0);
-        }else{
-            //std::string ret_val( (char*)di.getData() , di.getDataLen() );
-            return py::bytes((char*)di.getData() , di.getDataLen());
+        if (s_data.empty() || s_data.size() > INT_MAX)
+            return py::bytes("");
+        dataItem di;
+        int ret;
+        {
+            py::gil_scoped_release release;
+            ret = silkDecode(reinterpret_cast<unsigned char*>(&s_data[0]),
+                             static_cast<int>(s_data.size()), sampleRate, codecCallback, &di);
         }
+        if (!ret || !di.getDataLen())
+            return py::bytes("");
+        return py::bytes(static_cast<const char*>(di.getData()), di.getDataLen());
 
     },py::arg("Stream") , py::arg("SampleRate") , R"pbdoc(
         To call this function, the first param should be a bytes, which

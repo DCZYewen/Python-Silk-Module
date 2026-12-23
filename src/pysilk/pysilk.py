@@ -46,7 +46,7 @@ def decode(silk_data: bytes, to_wav=False, *, sample_rate=24000) -> bytes:
             return silkDecode(silk_data, sample_rate)
         else:
             return Wave.pcm2wav(
-                BytesIO(silkDecode(silk_data, sample_rate))
+                BytesIO(silkDecode(silk_data, sample_rate)), frame_rate=sample_rate
             )
     else:
         raise ValueError("Not a valid silk_data")
