@@ -19,6 +19,17 @@ pip install pysilk-mod
 pip install git+https://github.com/DCZYewen/Python-Silk-Module
 ```
 
+## 本地开发
+
+在项目根目录运行以下命令，初始化 submodule 并安装本地代码。
+
+```shell
+git submodule update --init --recursive
+python -m pip install .
+```
+
+构建使用 `SILK_SDK_SRC_ARM` 中的定点 C 实现，平台无关。
+
 # 使用方式
 
 ## 通过import调用

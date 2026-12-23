@@ -2,7 +2,7 @@
 #define _CODEC_H_
 
 #include "SKP_Silk_SDK_API.h"
-#include "src/SKP_Silk_SigProc_FIX.h"
+#include "SKP_Silk_SigProc_FIX.h"
 
 #ifdef _WIN32
 #define __dllexport __declspec(dllexport)

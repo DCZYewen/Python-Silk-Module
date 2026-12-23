@@ -1,4 +1,4 @@
-import glob
+from pathlib import Path
 from sys import version_info
 
 from setuptools import setup
@@ -139,8 +139,18 @@ class PyTest(tester):
         )
 
 
+SDK = Path("third_party/SILKCodec/SILK_SDK_SRC_ARM")
+
+
 def get_compile_file_list():
-    files = glob.glob("src/silk/src/*.c")
+    if not (SDK / "src/SKP_Silk_enc_API.c").is_file():
+        raise DistutilsSetupError(
+            "Missing SILK SDK. Run 'git submodule update --init --recursive'."
+        )
+    # Keep our SDK_get_TOC check on nFramesDecoded instead of nFramesInPacket.
+    files = [path.as_posix() for path in sorted((SDK / "src").glob("*.c"))
+             if path.name != "SKP_Silk_dec_API.c"]
+    files.append("src/silk/SKP_Silk_dec_API.c")
     files.extend(["src/silk/_pysilk.cpp", "src/silk/codec.cpp"])
     return files
 
@@ -154,7 +164,7 @@ setup(
     ext_modules=[
         Extension(
             "pysilk.coder", get_compile_file_list(),
-            include_dirs=["src/silk/interface"],
+            include_dirs=[str(SDK / "interface"), str(SDK / "src")],
             define_macros=[('VERSION_INFO', __version__)],
             extra_compile_args=["-std=c++11"]
         )

@@ -1,3 +1,5 @@
 include MANIFEST.in
 include LICENSE
-recursive-include src *.*
+recursive-include src/silk *.cpp *.c *.h
+include third_party/SILKCodec/SILK_SDK_SRC_ARM/interface/*.h
+include third_party/SILKCodec/SILK_SDK_SRC_ARM/src/*.h
