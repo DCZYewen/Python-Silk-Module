@@ -1,110 +1,65 @@
-import pytest
+import asyncio
+import re
+import wave
 from io import BytesIO
-from wave import Wave_read
 
-from utils import local_file, get_loop
+import pytest
 
-SILK_PATH = local_file("target.silk")
-with open(local_file("output.pcm"), "rb") as f:
-    EXPECT_DATA = f.read()[:30]
-LOOP = get_loop()
+import pysilk
+from utils import VECTORS, tencent_stream
 
-
-def sync_decode(path: str, to_wav=False):
-    from pysilk import decode
-
-    with open(path, "rb") as f:
-        return decode(f.read(), to_wav=to_wav)
+pytestmark = pytest.mark.decoder
 
 
-def sync_decode_file(path: str, to_wav=False):
-    from pysilk import decode_file
-
-    return decode_file(path, to_wav=to_wav)
-
-
-async def async_decode(path: str, to_wav=False):
-    from pysilk import async_decode
-
-    with open(path, "rb") as f:
-        return await async_decode(f.read(), to_wav=to_wav)
-
-
-async def async_decode_file(path: str, to_wav=False):
-    from pysilk import async_decode_file
-
-    return await async_decode_file(path, to_wav=to_wav)
+def reference_cases():
+    # The SDK generates the FEC references with simulated loss (-loss 10).
+    # File decoding has no packet-loss simulation.
+    for path in sorted((VECTORS / "output").glob("testvector_output_*.pcm")):
+        name = path.stem[len("testvector_output_"):]
+        if "_loss_FEC" in name:
+            continue
+        rate = 24000
+        suffix = re.search(r"_(\d+)_(k?Hz)_out$", name)
+        if suffix:
+            rate = int(suffix[1]) * (1000 if suffix[2] == "kHz" else 1)
+            name = name[:suffix.start()]
+        yield pytest.param(name, rate, path, id=path.stem)
 
 
-class TestDecode:
-    @pytest.mark.pcm
-    @pytest.mark.sync
-    @pytest.mark.decoder
-    def test_sync_decode_pcm(self):
-        assert sync_decode(SILK_PATH)[:30] == EXPECT_DATA
+@pytest.mark.sync
+@pytest.mark.pcm
+@pytest.mark.parametrize("name,rate,output", reference_cases())
+def test_sdk_decode(name, rate, output):
+    stream = (VECTORS / "bitstream" / f"payload_{name}.bit").read_bytes()
+    assert pysilk.decode(stream, sample_rate=rate) == output.read_bytes()
 
-    @pytest.mark.pcm
-    @pytest.mark.sync
-    @pytest.mark.decoder
-    def test_sync_decode_file_pcm(self):
-        assert sync_decode_file(SILK_PATH)[:30] == EXPECT_DATA
 
-    @pytest.mark.pcm
-    @pytest.mark.async_
-    @pytest.mark.decoder
-    def test_async_decode_pcm(self):
-        assert LOOP.run_until_complete(async_decode(SILK_PATH))[:30] == EXPECT_DATA
+@pytest.mark.parametrize("decoder,from_file", [
+    pytest.param(pysilk.decode, False, marks=pytest.mark.sync),
+    pytest.param(pysilk.decode_file, True, marks=pytest.mark.sync),
+    pytest.param(pysilk.async_decode, False, marks=pytest.mark.async_),
+    pytest.param(pysilk.async_decode_file, True, marks=pytest.mark.async_),
+])
+@pytest.mark.parametrize("to_wav", [
+    pytest.param(False, marks=pytest.mark.pcm),
+    pytest.param(True, marks=pytest.mark.wav),
+])
+def test_tencent_decode(decoder, from_file, to_wav, tmp_path):
+    name = "16_kHz_60_ms_12_kbps"
+    source = tencent_stream((VECTORS / "bitstream" / f"payload_{name}.bit").read_bytes())
+    expected = (VECTORS / "output" / f"testvector_output_{name}_16_kHz_out.pcm").read_bytes()
+    if from_file:
+        path = tmp_path / "input.silk"
+        path.write_bytes(source)
+        source = str(path)
 
-    @pytest.mark.pcm
-    @pytest.mark.async_
-    @pytest.mark.decoder
-    def test_async_decode_file_pcm(self):
-        assert LOOP.run_until_complete(async_decode_file(SILK_PATH))[:30] == EXPECT_DATA
-
-    @pytest.mark.wav
-    @pytest.mark.sync
-    @pytest.mark.decoder
-    def test_sync_decode_wav(self):
-        wav = Wave_read(
-            BytesIO(
-                sync_decode(SILK_PATH, to_wav=True)
-            )
-        )
-        assert wav.readframes(15) == EXPECT_DATA
-
-    @pytest.mark.wav
-    @pytest.mark.sync
-    @pytest.mark.decoder
-    def test_sync_decode_file_wav(self):
-        wav = Wave_read(
-            BytesIO(
-                sync_decode_file(SILK_PATH, to_wav=True)
-            )
-        )
-        assert wav.readframes(15) == EXPECT_DATA
-
-    @pytest.mark.wav
-    @pytest.mark.async_
-    @pytest.mark.decoder
-    def test_async_decode_wav(self):
-        wav = Wave_read(
-            BytesIO(
-                LOOP.run_until_complete(
-                    async_decode(SILK_PATH, to_wav=True)
-                )
-            )
-        )
-        assert wav.readframes(15) == EXPECT_DATA
-
-    @pytest.mark.wav
-    @pytest.mark.async_
-    @pytest.mark.decoder
-    def test_async_decode_file_wav(self):
-        wav = Wave_read(
-            BytesIO(
-                LOOP.run_until_complete(
-                    async_decode_file(SILK_PATH, to_wav=True)
-                )
-            )
-        )
-        assert wav.readframes(15) == EXPECT_DATA
+    result = decoder(source, sample_rate=16000, to_wav=to_wav)
+    if asyncio.iscoroutine(result):
+        result = asyncio.run(result)
+    if to_wav:
+        with wave.open(BytesIO(result), "rb") as wav:
+            assert wav.getframerate() == 16000
+            assert wav.getnchannels() == 1
+            assert wav.getsampwidth() == 2
+            result = wav.readframes(wav.getnframes())
+    assert result == expected

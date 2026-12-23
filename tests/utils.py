@@ -1,12 +1,10 @@
-import asyncio
-import os
+from pathlib import Path
 
-ROOT = "assets"
-
-
-def local_file(path: str) -> str:
-    return os.path.join(__file__.rsplit(os.sep, 1)[0], ROOT, path)
+VECTORS = (Path(__file__).resolve().parents[1] / "third_party" / "SILKCodec"
+           / "SILK_SDK_SRC_ARM" / "test_vectors")
 
 
-def get_loop() -> asyncio.AbstractEventLoop:
-    return asyncio.new_event_loop()
+def tencent_stream(standard: bytes) -> bytes:
+    # SDK files terminate with -1. Tencent uses a prefix and ends at EOF.
+    assert standard.startswith(b"#!SILK_V3") and standard.endswith(b"\xff\xff")
+    return b"\x02" + standard[:-2]
