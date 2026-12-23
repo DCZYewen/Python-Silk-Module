@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15-intel, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-15-intel]
 
     steps:
       - uses: actions/checkout@v7
@@ -26,9 +26,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Build and test native wheels
+      - name: Build wheels and test compatible architectures
         env:
           CIBW_ARCHS: native
+          # Intel runners can build Apple Silicon wheels but cannot run them.
+          CIBW_ARCHS_MACOS: "x86_64 arm64"
+          CIBW_TEST_SKIP: "*-macosx_arm64"
           CIBW_BUILD: "cp3{8,9,10,11,12,13,14}-*"
           CIBW_TEST_REQUIRES: "pytest~=7.4.4"
           CIBW_TEST_COMMAND: 'python -m pytest -q "{project}/tests"'
